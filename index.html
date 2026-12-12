@@ -71,6 +71,23 @@ main{max-width:1100px;margin:0 auto;padding:14px 16px}
 .toolbar{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px;color:var(--muted)}
 .count{font-family:var(--mono)}
 .toolbar select{margin-left:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);font-size:12px}
+.sortbox{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.srow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.srow .lv{font-size:11px;color:var(--muted);min-width:42px}
+.srow select{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);font-size:12px;color-scheme:dark}
+.srow .dir,.srow .del,.sadd{padding:6px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font-size:11.5px;cursor:pointer}
+.srow .dir{min-width:92px}
+.srow .del{color:var(--muted)}
+.sadd{align-self:flex-start;color:var(--acc);border-color:var(--acc)}
+.dchip{padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);font-size:12px;color:var(--muted);cursor:pointer}
+.dchip.on{border-color:var(--gold);color:var(--gold);background:var(--gold-dim)}
+.widths .thwrap{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted)}
+.widths .thwrap input{width:64px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);font-size:12px;outline:none}
+.widths .thwrap select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;color:var(--text);font-size:12px;color-scheme:dark}
+.bt{display:inline-flex;align-items:center;gap:4px}
+.btline{color:var(--gold)}
+.btline b{color:var(--gold)}
+.dotline{color:var(--blue)}
 .copy{padding:6px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--muted);font-size:11.5px;cursor:pointer}
 .copy:active{color:var(--acc);border-color:var(--acc)}
 .rows{display:flex;flex-direction:column;gap:8px}
@@ -80,7 +97,7 @@ main{max-width:1100px;margin:0 auto;padding:14px 16px}
 .ltp{font-family:var(--mono);font-size:15px;font-weight:600;text-align:right}
 .badge{justify-self:end;display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:7px;font-size:11px;font-weight:700;letter-spacing:.4px}
 .badge .pct,.badge .bt{font-family:var(--mono);font-weight:600}
-.badge .bt{opacity:.85}
+.badge .bt{opacity:1}
 .b-up{background:var(--up-dim);color:var(--up)}
 .b-up2{background:var(--blue-dim);color:var(--blue)}
 .b-gz{background:var(--gold-dim);color:var(--gold)}
@@ -156,6 +173,17 @@ footer{max-width:1100px;margin:20px auto;padding:0 16px;font-size:10.5px;color:v
       <label><input type="checkbox" id="fE21"> Above EMA 21 (sel. TF)</label>
       <label><input type="checkbox" id="fVwap"> Above VWAP</label>
     </div>
+    <div class="fsec" id="dsec">Dot near Golden Zone — how close the price dot is to the GZ band (0% = dot is inside the GZ) · S1 Doji only</div>
+    <div class="widths" id="dots">
+      <span class="dchip on" data-d="">Any</span>
+      <span class="dchip" data-d="0.25">&le; 0.25%</span>
+      <span class="dchip" data-d="0.5">&le; 0.5%</span>
+      <span class="dchip" data-d="1">&le; 1%</span>
+      <span class="dchip" data-d="2">&le; 2%</span>
+      <span class="dchip" data-d="3">&le; 3%</span>
+      <span class="dchip" data-d="5">&le; 5%</span>
+      <span class="thwrap">within <input id="dotMax" type="number" placeholder="any" step="0.1" min="0"> % of the GZ</span>
+    </div>
     <div class="fsec" id="wsec">Rectangle range width</div>
     <div class="widths" id="widths">
       <span class="wchip on" data-w="">Any width</span>
@@ -170,15 +198,9 @@ footer{max-width:1100px;margin:20px auto;padding:0 16px;font-size:10.5px;color:v
   <div class="toolbar">
     <span class="count" id="count">—</span>
     <button class="copy" id="copyBtn">Copy symbols</button>
-    <select id="sort">
-      <option value="pct">Sort: distance %</option>
-      <option value="time">Sort: breakout time</option>
-      <option value="sym">Sort: symbol</option>
-      <option value="rsiD">Sort: RSI daily</option>
-      <option value="width">Sort: range width</option>
-      <option value="vol">Sort: volume</option>
-    </select>
   </div>
+
+  <div class="sortbox" id="sortbox"></div>
 
   <div class="rows" id="rows"><div class="loading">Loading data.json…</div></div>
 </main>
@@ -296,6 +318,69 @@ function boOk(ev) {
   return inRange(Math.abs(ev.pct), $('boMin').value, $('boMax').value);
 }
 
+/* ---- dot geometry: distance of the price dot from the Golden Zone band (f50–f618) drawn on the card's bar ---- */
+const isDoji = () => STRATS[strat].kind === 'doji';
+function gzDist(ev, r) {
+  if (!isDoji() || !ev.c || r.ltp == null || ev.c.f50 == null || ev.c.f618 == null) return null;
+  const lo = Math.min(ev.c.f50, ev.c.f618), hi = Math.max(ev.c.f50, ev.c.f618);
+  if (r.ltp >= lo && r.ltp <= hi) return 0;                 // dot sits inside the GZ
+  const edge = r.ltp < lo ? lo : hi;
+  return Math.abs(r.ltp - edge) / edge * 100;               // % away from the nearest GZ edge
+}
+function dotOk(ev, r) {
+  const mx = $('dotMax').value;
+  if (mx === '' || !isDoji()) return true;                   // rectangles have no Golden Zone
+  const d = gzDist(ev, r);
+  return d != null && d <= +mx;
+}
+
+/* ================= MULTI-LEVEL SORT ================= */
+const SORTS = {
+  pct:   { lab:'distance %',                d:'desc', v:(r,ev)=> ev.pct == null ? null : Math.abs(ev.pct) },
+  time:  { lab:'breakout time',             d:'asc',  v:(r,ev)=> ev.t ?? null },
+  dot:   { lab:'dot distance from GZ',      d:'asc',  v:(r,ev)=> gzDist(ev, r) },
+  width: { lab:'range width',               d:'asc',  v:(r,ev)=> ev.w ?? null },
+};
+const MAX_SORT = 4;
+let sortRows = [{ key:'pct', dir:'desc' }];
+function multiCmp(a, b) {
+  for (const sr of sortRows) {
+    const f = SORTS[sr.key].v, x = f(a.r, a.ev), y = f(b.r, b.ev);
+    if (x == null && y == null) continue;
+    if (x == null) return 1;                      // blanks always last, in either direction
+    if (y == null) return -1;
+    if (x === y) continue;
+    const c = x < y ? -1 : 1;
+    return sr.dir === 'asc' ? c : -c;
+  }
+  return 0;
+}
+function drawSort() {
+  const box = $('sortbox');
+  box.innerHTML = sortRows.map((sr, i) => `
+    <div class="srow" data-i="${i}">
+      <span class="lv">${i === 0 ? 'Sort by' : 'then by'}</span>
+      <select class="skey">${Object.entries(SORTS).map(([k, m]) =>
+        `<option value="${k}" ${k === sr.key ? 'selected' : ''}>${m.lab}</option>`).join('')}</select>
+      <button class="dir" type="button">${sr.dir === 'asc' ? '↑ Ascending' : '↓ Descending'}</button>
+      ${i > 0 ? '<button class="del" type="button" title="Remove this level">✕</button>' : ''}
+    </div>`).join('') +
+    (sortRows.length < Object.keys(SORTS).length ? '<button class="sadd" type="button">+ Add another sort</button>' : '');
+  box.querySelectorAll('.srow').forEach(row => {
+    const i = +row.dataset.i;
+    row.querySelector('.skey').onchange = e => { sortRows[i].key = e.target.value; sortRows[i].dir = SORTS[e.target.value].d; drawSort(); render(); };
+    row.querySelector('.dir').onclick = () => { sortRows[i].dir = sortRows[i].dir === 'asc' ? 'desc' : 'asc'; drawSort(); render(); };
+    const del = row.querySelector('.del');
+    if (del) del.onclick = () => { sortRows.splice(i, 1); drawSort(); render(); };
+  });
+  const add = box.querySelector('.sadd');
+  if (add) add.onclick = () => {
+    const used = new Set(sortRows.map(x => x.key));
+    const k = Object.keys(SORTS).find(x => !used.has(x)) || 'pct';
+    sortRows.push({ key:k, dir:SORTS[k].d }); drawSort(); render();
+  };
+}
+
 function currentList() {
   const q = $('search').value.trim().toUpperCase();
   const tF = $('tFrom').value, tT = $('tTo').value, timeOn = !!(tF || tT);
@@ -305,6 +390,7 @@ function currentList() {
     const ev = evaluate(r);
     if (!ev || !boOk(ev)) continue;
     if (sigFilter && ev.sig !== sigFilter) continue;
+    if (!dotOk(ev, r)) continue;
     if (STRATS[strat].kind === 'rect' && widthFilter && ev.wb !== widthFilter) continue;
     if (timeOn) {
       if (!ev.t) continue;                       // no breakout time = not a timed breakout (GZ/near/inside out)
@@ -340,15 +426,7 @@ function currentList() {
     if (mv && !(r.v7 >= +mv)) continue;
     out.push({ r, ev });
   }
-  const key = $('sort').value;
-  out.sort((a, b) => {
-    if (key === 'sym')   return a.r.s < b.r.s ? -1 : 1;
-    if (key === 'time')  return (a.ev.t ?? '99:99') < (b.ev.t ?? '99:99') ? -1 : 1;
-    if (key === 'rsiD')  return (b.r.rsiD ?? -1) - (a.r.rsiD ?? -1);
-    if (key === 'width') return (a.ev.w ?? 1e9) - (b.ev.w ?? 1e9);
-    if (key === 'vol')   return (b.r.v7 ?? 0) - (a.r.v7 ?? 0);
-    return Math.abs(b.ev.pct ?? 0) - Math.abs(a.ev.pct ?? 0);
-  });
+  out.sort(multiCmp);
   return out;
 }
 
@@ -390,7 +468,12 @@ function render() {
   if (!list.length) { rowsEl.innerHTML = '<div class="empty">No stocks match. Loosen a filter or pick another signal chip.</div>'; return; }
   rowsEl.innerHTML = list.slice(0, 400).map(({ r, ev }) => {
     const pct = ev.pct == null ? '' : `<span class="pct">${ev.pct >= 0 ? '+' : ''}${ev.pct.toFixed(2)}%</span>`;
-    const bt = ev.t ? `<span class="bt">· ${ev.t}</span>` : '';
+    const bt = ev.t ? `<span class="bt">⏱ ${ev.t}</span>` : '';
+    const isBO = ev.sig === 'UPPER BO' || ev.sig === 'LOWER BD' || ev.sig === 'HIGH BO' || ev.sig === 'LOW BD' || ev.sig === 'CLOSE BO';
+    const btTag = ev.t ? `<span class="btline">Breakout at <b>${ev.t}</b> IST</span>`
+                : (isBO ? `<span class="btline">Breakout time <b>n/a</b></span>` : '');
+    const gd = gzDist(ev, r);
+    const dotTag = gd == null ? '' : `<span class="dotline">Dot ${gd === 0 ? '<b>inside</b> GZ' : '<b>' + gd.toFixed(2) + '%</b> from GZ'}</span>`;
     const wtag = STRATS[strat].kind === 'rect' ? `<span class="wtag">W <b>${ev.w}%</b> ${BUCKET_LABEL[ev.wb]||''}</span>` : '';
     const gzTag = STRATS[strat].kind === 'doji' ? `<span>GZ <b>${ev.c.f50}–${ev.c.f618}</b></span>` : '';
     return `<div class="card">
@@ -400,7 +483,7 @@ function render() {
       <div class="badge ${ev.cls}">${ev.sig} ${pct}${bt}</div>
       ${rail(ev, r)}
       <div class="meta">
-        ${wtag}${gzTag}
+        ${btTag}${dotTag}${wtag}${gzTag}
         <span>RSI D <b>${r.rsiD ?? '—'}</b></span><span>4H <b>${r.rsi4 ?? '—'}</b></span>
         <span>30m <b>${r.rsi30 ?? '—'}</b></span><span>5m <b>${r.rsi5 ?? '—'}</b></span><span>W <b>${r.rsiW ?? '—'}</b></span><span>M <b>${r.rsiM ?? '—'}</b></span>
         <span>E9 <b>${emaOf(r,'e9') ?? '—'}</b></span><span>E21 <b>${emaOf(r,'e21') ?? '—'}</b></span><span>VWAP <b>${r.vwap ?? '—'}</b></span><span>Vol <b>${fmtVol(r.v7)}</b></span>
@@ -426,8 +509,18 @@ function drawPath() {
   const isRect = STRATS[strat].kind === 'rect';
   $('widths').style.display = isRect ? 'flex' : 'none';
   $('wsec').style.display = isRect ? 'block' : 'none';
+  $('dots').style.display = isRect ? 'none' : 'flex';
+  $('dsec').style.display = isRect ? 'none' : 'block';
 }
 
+document.querySelectorAll('.dchip').forEach(w => w.onclick = () => {
+  $('dotMax').value = w.dataset.d; syncDot(); render();
+});
+function syncDot() {
+  const cur = $('dotMax').value.trim();
+  document.querySelectorAll('.dchip').forEach(c => c.classList.toggle('on', c.dataset.d === cur));
+}
+$('dotMax').oninput = () => { syncDot(); render(); };
 document.querySelectorAll('.wchip').forEach(w => w.onclick = () => {
   document.querySelectorAll('.wchip').forEach(x => x.classList.remove('on'));
   w.classList.add('on'); widthFilter = w.dataset.w; render();
@@ -453,13 +546,15 @@ document.querySelectorAll('.xchip').forEach(x => {
 $('ftoggle').onclick = () => { $('fpanel').classList.toggle('open'); $('ftoggle').classList.toggle('active'); };
 const TXT = ['search','tFrom','tTo','pTh','rsiDmin','rsiDmax','rsi4min','rsi4max','rsi30min','rsi30max','rsi5min','rsi5max','rsiWmin','rsiWmax','rsiMmin','rsiMmax','fVol','boMin','boMax'];
 TXT.forEach(id => $(id).oninput = render);
-['fCandle','fQuote','sort'].forEach(id => $(id).onchange = render);
+drawSort();
+['fCandle','fQuote'].forEach(id => $(id).onchange = render);
 ['fE9','fE21','fVwap'].forEach(id => $(id).onchange = render);
 $('freset').onclick = () => {
   TXT.forEach(id => $(id).value = ''); $('pTh').value = '0.3'; $('boMax').value = '5';
   $('fCandle').value = ''; $('fQuote').value = '';
   ['fE9','fE21','fVwap'].forEach(id => $(id).checked = false);
   sigFilter = ''; widthFilter = ''; proxSt = {};
+  $('dotMax').value = ''; syncDot();
   drawProx();
   document.querySelectorAll('.wchip').forEach(w => w.classList.toggle('on', w.dataset.w === ''));
   render();
